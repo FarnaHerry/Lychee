@@ -96,6 +96,14 @@ mcpp test canvas --toolchain llvm@23.1.6
 
 [CI](.github/workflows/ci.yml) 在 `main` 推送、PR 和手动运行时调用[桌面工作流](.github/workflows/desktop.yml)及[移动端工作流](.github/workflows/mobile.yml)。桌面运行 `drawing`/`canvas` 测试并打包，Android 使用独立的 x86_64 模拟器 APK 安装/启动烟测，iOS 构建并启动 arm64 模拟器应用。普通 CI 不需要发行签名 Secrets；Android CI 包使用开发签名，不可当作正式发行包。
 
+移动端工作流也可单独手动运行，默认仍为不使用发行密钥的 CI 模式。维护者可在 `main` 上验证发行打包与签名：
+
+```bash
+gh workflow run mobile.yml --ref main -f release=true
+```
+
+该模式只上传 Actions artifacts，不创建标签、不公开 GitHub Release，也不更新稳定软件仓库。
+
 | 平台/架构 | Actions artifact 名称 | 内含的发行归档名 |
 | --- | --- | --- |
 | Linux x86_64 | `Lychee-linux-x86_64` | `Lychee-{version}-linux-x86_64.tar.gz` |
@@ -103,8 +111,8 @@ mcpp test canvas --toolchain llvm@23.1.6
 | macOS arm64 | `Lychee-macos-arm64` | `Lychee-{version}-macos-arm64.tar.gz` |
 | Debian / Ubuntu amd64 | `Lychee-linux-packages` | `Lychee-{version}-linux-amd64.deb` |
 | Fedora / RPM x86_64 | `Lychee-linux-packages` | `Lychee-{version}-linux-x86_64.rpm` |
-| Android arm64 | `Lychee-android-arm64`（标签 Release） | `Lychee-{version}-android-arm64.apk` |
-| iOS arm64 | `Lychee-ios-arm64-unsigned`（标签 Release） | `Lychee-{version}-ios-arm64-unsigned.ipa` |
+| Android arm64 | `Lychee-android-arm64`（Release 模式） | `Lychee-{version}-android-arm64.apk` |
+| iOS arm64 | `Lychee-ios-arm64-unsigned`（Release 模式） | `Lychee-{version}-ios-arm64-unsigned.ipa` |
 
 `{version}` 是 manifest 版本，不含标签的 `v` 前缀。发行包携带 `LICENSE`、`NOTICE` 和 HuxerUI 许可通知；移动端位于 `Legal/` 资源中。不要只取出可执行文件而丢弃资源、运行库或许可文件。诊断日志和模拟器截图只留在 Actions artifacts，不进入公开 Release。
 
