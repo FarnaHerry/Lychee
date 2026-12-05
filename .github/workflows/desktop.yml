@@ -66,8 +66,6 @@ jobs:
           mcpp --version
       - name: Build application
         run: mcpp build --release
-      # Keep the default program builds enabled: HuxerUI 0.5.5's macOS
-      # resource graph includes artifact edges referencing the application.
       - name: Test drawing model
         run: mcpp test drawing --profile release
       - name: Test canvas viewport

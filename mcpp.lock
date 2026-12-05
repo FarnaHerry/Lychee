@@ -5,11 +5,13 @@
 # file must not change depending on which command ran last.
 version = 2
 
-[package."huxerui.huxerui"]
+[package."huxerui.huxerui+pc7aba9c37eaf"]
 namespace = "huxerui"
 version = "0.5.5"
 source  = "index+huxerui@0.5.5"
-hash    = "fnv1a:4af22d52e53dea37"
+hash    = "fnv1a:32509d6e872a357a"
+variant = "c7aba9c37eafa056d10c2056e1ded98db40606a78036c930af65a113611ab894"
+patches = ["patches/huxerui-0.5.5-test-program-graph.patch#sha256:c03ac16f5094d006b0e09ef81391ab4ce1c81004f5f7640a1c9043ff21328e36"]
 
 [package."mcpp.plugins"]
 namespace = "mcpp"

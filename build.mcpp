@@ -22,6 +22,8 @@ import mcpp.dist.rpm;
 // selection to Ninja's target query and keeps HuxerUI's generated link tail.
 bool configure_ios_core() {
     if (std::string_view(mcpp::target_os()) != "ios") return true;
+    const auto graph = huxerui::rules::load_graph();
+    if (std::ranges::find(graph.programs, "Lychee") == graph.programs.end()) return true;
     const std::string output = "${mcpp.bin_dir}/lychee-ios-core/Lychee";
     const std::string archive = output + "/libLychee_huxerui.a";
     const std::string link_options = output + "/link.rsp";

@@ -1,0 +1,65 @@
+Backport the test-only program graph correction for HuxerUI 0.5.5.
+Keep SDK discovery working when mcpp gives the patched package a variant name.
+The resolved graph retains application declarations during mcpp test, but the
+link plan contains only test targets. Preserve resource compilation and library
+metadata; omit application bundle/core artifacts only in that test-only pass.
+
+--- a/buildtools/mcpp/huxerui-build-rules/src/rules.cppm
++++ b/buildtools/mcpp/huxerui-build-rules/src/rules.cppm
+@@ -98,9 +98,11 @@
++namespace detail { inline std::string sdk_dependency_root(); }
++
+ inline std::string sdk_root() {
+     const std::string self = mcpp::manifest_dir();
+     if (!self.empty() && std::filesystem::exists(
+             std::filesystem::path(self) / "include" / "huxerui" / "huxerui.h")) {
+         return self;
+     }
+     const std::string dep = mcpp::dep_dir("huxerui");
+-    return dep;
++    return dep.empty() ? detail::sdk_dependency_root() : dep;
+ }
+@@ -455,9 +457,27 @@
+ // One value of this package's own `[package.metadata.huxerui]` table.
+ inline std::string own_metadata(std::string_view key) {
+     return own_value("package.metadata.huxerui", key);
+ }
+ 
++inline std::string sdk_dependency_root() {
++    const std::string file = mcpp::graph_file();
++    if (file.empty()) return {};
++    json_value document;
++    const std::string text = read_text(file);
++    if (!json_reader(text).parse(document)) return {};
++    const json_value* packages = document.find("packages");
++    if (packages == nullptr) return {};
++    for (const json_value& entry : packages->items) {
++        const json_value* package = entry.find("package");
++        if (package == nullptr || package->string_at("namespace") != "huxerui") continue;
++        const std::string name = package->string_at("name");
++        if (name == "huxerui" || name.starts_with("huxerui+p"))
++            return entry.string_at("manifest_dir");
++    }
++    return {};
++}
++
+ } // namespace detail
+ 
+ // The resource namespace a library's public identity projects to, by the rule
+ // the CLI and the CMake helpers use: each `::` segment lower-cased, the
+@@ -527,6 +547,12 @@
+     if (const detail::json_value* targets = packages->items[root_index].find("targets")) {
+-        for (const detail::json_value& target : targets->items) {
+-            const std::string kind = target.string_at("kind");
+-            if (kind == "bin" || kind == "app") graph.programs.push_back(target.string_at("name"));
++        // Test links exclude normal programs even though the resolved graph
++        // retains their declarations. Do not emit artifacts for absent links.
++        const bool tests_only = std::ranges::any_of(
++            targets->items, [](const detail::json_value& target) { return target.string_at("kind") == "test"; });
++        if (!tests_only) {
++            for (const detail::json_value& target : targets->items) {
++                const std::string kind = target.string_at("kind");
++                if (kind == "bin" || kind == "app") graph.programs.push_back(target.string_at("name"));
++            }
+         }
+     }

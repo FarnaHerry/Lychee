@@ -20,7 +20,8 @@ id   = "io.github.farnaherry.lychee"
 # ("This fallback is removed in 2026.9"). huxerui.huxerui renders the selector,
 # which carries the namespace.
 [dependencies]
-huxerui.huxerui = "0.5.5"
+# Preserve the selected SDK while fixing artifacts that reference programs absent from a test-only link.
+huxerui.huxerui = { version = "0.5.5", patches = ["patches/huxerui-0.5.5-test-program-graph.patch"] }
 
 [build-dependencies]
 # The application customizes native Linux writers rather than importing them through HuxerUI's private graph.

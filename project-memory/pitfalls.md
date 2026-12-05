@@ -10,6 +10,12 @@
 - 维护：升级依赖时一起核对两处，不复制本机绝对路径、不关闭闭包校验；链接参数确已变化而缓存仍旧时再做针对性重建。
 - 验证入口：[构建与测试技能](../project-skills/lychee-build-and-test/SKILL.md) 的依赖/启动链路检查。
 
+## macOS 测试图仍声明应用，但没有应用链接目标
+
+- 已定位：mcpp 2026.11.27.1 的测试解析图保留 `app` 声明，同时实际链接只生成 `test` 目标；HuxerUI 0.5.5 原规则仍注册引用 `${mcpp.target_file:Lychee}` 的 macOS bundle 动作，导致测试构建报 unknown target。
+- 项目通过 [manifest](../mcpp.toml) 的受支持 `patches` 字段回移 [规则修复](../patches/huxerui-0.5.5-test-program-graph.patch)：测试图仍编译资源、保留库元数据，但不为未链接的应用生成 bundle/core 产物；普通应用构建保持不变。iOS 的项目核心归档动作沿用相同的程序集合。
+- 不删除模型/视口测试，不修改已安装 SDK，不把单纯移除 `--no-programs` 当成修复。macOS 最终结果以对应提交的实际 Actions 为准。
+
 ## GTK 4.16.13 在 linux-dmabuf v6 下启动崩溃
 
 - 已定位：所选 GTK 4.16.13 将合成器公布的 `zwp_linux_dmabuf_v1` 版本原样传给 `wl_registry_bind`。当前 KWin 公布 v6，该版本不再发送 `main_device`；GTK 依赖该事件初始化反馈集合，随后在 `linux_dmabuf_tranche_done` 解引用空指针。崩溃发生在 GTK 初始化、进入绘画页之前，本地 core 与 Wayland 协议日志均指向此路径。
@@ -44,3 +50,9 @@
 - 本项目的平台适配从当前程序的 Ninja 最终链接边读取对象集合，按编译数据库定位并排除由 UIKit 壳另行编译的入口；不按对象文件名去重，也不通过删除缓存或忽略重复符号掩盖问题。
 - HuxerUI 仍拥有源码选择、composable 转换、资源编译和框架链接配置。当前链接边是归档输入的依据；新增依赖或源文件不能另维护一份手写列表。
 - 模拟器与真机归档必须各自经过实际 Xcode 链接；Linux 上的输入集合回归不能代替 Apple 平台验收。
+
+## iOS 模拟器必须与构建所选 Xcode / SDK 配对
+
+- 已观测：失败任务使用 Xcode 16.4 / iPhoneSimulator 18.5 构建，却按宿主全量运行时名称排序选中只在 iOS 26.x 提供的 iPhone 17 Pro。该选择不符合构建 SDK；原诊断缺少安装器日志，不能据此断言它已证明安装超时的全部原因。
+- 打包助手为构建与烟测固定同一个 `DEVELOPER_DIR`，核对 bundle 的 `DTSDKName`，按 Xcode 的运行时配对记录或同一 SDK 主次版本选择可用 iPhone，并创建专用临时设备；不会复用或关闭用户设备。
+- 安装前等待启动和应用注册服务；失败时先保留 simctl / 安装服务日志，再关闭并删除本次创建的设备。诊断与清理失败不覆盖原始异常；安装超时仍为 90 秒，不靠增加时限或重试冒充修复。真实模拟器启动和真机 unsigned 归档仍以对应提交的 Actions 为准。

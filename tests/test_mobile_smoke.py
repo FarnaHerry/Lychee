@@ -1,8 +1,9 @@
-"""Android emulator failure regressions; run with Python's unittest."""
+"""Mobile emulator and simulator regressions; run with Python's unittest."""
 
 from contextlib import ExitStack, redirect_stderr
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -129,6 +130,148 @@ class AndroidSmokeFailures(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "exited with status 1 during smoke"):
             self.smoke()
         self.assertFalse((self.root / ".huxerui/mobile-smoke/android/launch.png").exists())
+
+
+def ios_runtime(version, build, *models, available=True, platform="iOS"):
+    return {
+        "identifier": f"com.apple.CoreSimulator.SimRuntime.{platform}-{version.replace('.', '-')}",
+        "version": version,
+        "buildversion": build,
+        "isAvailable": available,
+        "supportedDeviceTypes": [
+            {"identifier": f"com.apple.CoreSimulator.SimDeviceType.{model}"} for model in models
+        ],
+    }
+
+
+class IOSRuntimeSelection(unittest.TestCase):
+    def test_sdk_pairing_wins_over_host_order_and_unrelated_platforms(self):
+        matches = {"iphoneos18.5": {"chosenRuntimeBuild": "22F77"}}
+        paired = ios_runtime("18.5", "22F77", "iPad-mini", "iPhone-16")
+        inventory = [
+            ios_runtime("26.2", "23C54", "iPhone-17-Pro"),
+            ios_runtime("18.5.2", "patch", "iPhone-16"),
+            ios_runtime("18.5", "22F77", "Apple-TV", platform="tvOS"),
+            paired,
+        ]
+        for runtimes in (inventory, reversed(inventory)):
+            runtime, model = MOBILE.ios_simulator_profile("18.5", matches, runtimes)
+            self.assertEqual(runtime, paired)
+            self.assertEqual(model["identifier"], "com.apple.CoreSimulator.SimDeviceType.iPhone-16")
+
+    def test_missing_preferred_image_uses_highest_available_patch_of_sdk(self):
+        matches = {"iphoneos18.5": {"chosenRuntimeBuild": "absent"}}
+        patch = ios_runtime("18.5.10", "patch10", "iPhone-16")
+        inventory = [
+            ios_runtime("18.6", "next-minor", "iPhone-16"),
+            ios_runtime("18.5", "absent", "iPhone-16", available=False),
+            ios_runtime("18.5.11", "tablet-only", "iPad-mini"),
+            patch,
+            ios_runtime("18.5.9", "patch9", "iPhone-16"),
+        ]
+        self.assertEqual(MOBILE.ios_simulator_profile("18.5", matches, inventory)[0], patch)
+
+    def test_unrelated_available_iphone_cannot_substitute_for_sdk(self):
+        inventory = [ios_runtime("18.50", "different", "iPhone-16"), ios_runtime("26.2", "new", "iPhone-17")]
+        with self.assertRaisesRegex(RuntimeError, r"No available iPhone runtime.*18\.5"):
+            MOBILE.ios_simulator_profile("18.5", {}, inventory)
+
+
+class IOSSmokeLifecycle(unittest.TestCase):
+    identity = "org.example.lychee"
+    owned = "E261F584-55BC-4E98-9452-C6A42AF44E52"
+    user_device = "92EF2D06-E4FA-4BB8-8C91-9F66BF77DFC5"
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(MOBILE, "ROOT", self.root))
+        stack.enter_context(patch.object(MOBILE, "run", side_effect=self.xcrun))
+        stack.enter_context(patch.object(MOBILE.time, "sleep"))
+        self.failures = {}
+        self.commands = []
+        self.env = {"DEVELOPER_DIR": "/selected/Xcode.app/Contents/Developer"}
+
+    def xcrun(self, arguments, *, timeout, **kwargs):
+        if arguments[0] == "/usr/bin/log":
+            self.assertIn(self.owned, arguments[-1])
+            raise OSError("host log unavailable")
+        self.assertEqual(kwargs["env"], self.env)
+        if arguments[1] == "--sdk":
+            return subprocess.CompletedProcess(arguments, 0, stdout="18.5\n")
+        command, *args = arguments[2:]
+        self.commands.append((command, args))
+        if command in self.failures:
+            raise self.failures[command]
+        runtime = ios_runtime("18.5", "22F77", "iPhone-16")
+        if command == "runtime":
+            output = json.dumps({"iphoneos18.5": {"chosenRuntimeBuild": "22F77"}})
+        elif command == "list" and "runtimes" in args:
+            output = json.dumps({"runtimes": [runtime]})
+        elif command == "list":
+            output = json.dumps({"devices": {runtime["identifier"]: [
+                {"udid": self.user_device, "state": "Booted", "name": "iPhone 16", "isAvailable": True}
+            ]}})
+        elif command == "create":
+            self.assertEqual(args[1:], ["com.apple.CoreSimulator.SimDeviceType.iPhone-16", runtime["identifier"]])
+            output = self.owned + "\n"
+        else:
+            self.assertEqual(args[0], self.owned, f"{command} touched another simulator")
+            if command == "launch":
+                output = f"{self.identity}: 123\n"
+            elif command == "spawn" and args[1] == "launchctl":
+                output = f"123\t0\tUIKitApplication:{self.identity}\n"
+            else:
+                output = ""
+        return subprocess.CompletedProcess(arguments, 0, stdout=output)
+
+    def smoke(self, sdk="iphonesimulator18.5"):
+        MOBILE.ios_smoke(self.root / "Lychee.app", self.identity, sdk, self.env)
+
+    def test_different_build_sdk_fails_before_touching_any_device(self):
+        with self.assertRaisesRegex(RuntimeError, "Bundle SDK"):
+            self.smoke("iphonesimulator26.2")
+        self.assertFalse(self.commands)
+
+    def test_install_timeout_survives_unavailable_logs_and_failed_disposal(self):
+        timeout = subprocess.TimeoutExpired(["simctl", "install", self.owned], 90)
+        self.failures = {"install": timeout, "spawn": OSError("log unavailable"),
+                         "shutdown": OSError("shutdown failed"), "delete": OSError("delete failed")}
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            self.smoke()
+        self.assertIs(caught.exception, timeout)
+        notes = "\n".join(timeout.__notes__)
+        for cause in ("log unavailable", "shutdown failed", "delete failed"):
+            self.assertIn(cause, notes)
+        self.assertIn(("delete", [self.owned]), self.commands)
+        self.assertFalse(any(cmd == "launch" for cmd, _ in self.commands))
+        log = next(self.root.rglob("simctl.log")).read_text()
+        for evidence in ("22F77", "iPhone-16", self.owned, "simctl install"):
+            self.assertIn(evidence, log)
+
+    def test_unready_registry_prevents_install_and_releases_only_created_device(self):
+        failure = subprocess.CalledProcessError(1, ["simctl", "listapps"])
+        self.failures["listapps"] = failure
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            self.smoke()
+        self.assertIs(caught.exception, failure)
+        self.assertFalse(any(cmd == "install" for cmd, _ in self.commands))
+        self.assertIn(("shutdown", [self.owned]), self.commands)
+        self.assertIn(("delete", [self.owned]), self.commands)
+
+    def test_failed_creation_leaves_existing_simulators_alone(self):
+        self.failures["create"] = OSError("could not create simulator")
+        with self.assertRaisesRegex(OSError, "could not create"):
+            self.smoke()
+        self.assertFalse(any(cmd in ("bootstatus", "shutdown", "delete") for cmd, _ in self.commands))
+
+    def test_delete_failure_after_successful_smoke_is_reported(self):
+        self.failures["delete"] = subprocess.TimeoutExpired(["simctl", "delete", self.owned], 60)
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            self.smoke()
+        self.assertIs(caught.exception, self.failures["delete"])
+        self.assertTrue(any(cmd == "io" for cmd, _ in self.commands))
 
 
 if __name__ == "__main__":

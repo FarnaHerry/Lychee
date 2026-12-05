@@ -330,54 +330,123 @@ def verify_ios_bundle(app, core_version, code, identity, simulator):
     if not simulator:
         require(not (app / "embedded.mobileprovision").exists() and not (app / "_CodeSignature").exists(),
                 "Unsigned iOS release unexpectedly contains provisioning or a bundle signature")
+    return info
 
 
-def ios_smoke(app, identity):
+def ios_simulator_profile(sdk_version, matches, runtimes):
+    # CoreSimulator lists runtimes from every installed Xcode. Its SDK match
+    # records use the device SDK name, even for a simulator build.
+    sdk_match = matches.get(f"iphoneos{sdk_version}", {})
+    preferred_build = sdk_match.get("chosenRuntimeBuild")
+    sdk_release = tuple(map(int, sdk_version.split(".")[:2]))
+    candidates = []
+    for runtime in runtimes:
+        if not runtime["isAvailable"] or not runtime["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+            continue
+        preferred = runtime["buildversion"] == preferred_build
+        version = tuple(map(int, runtime["version"].split(".")))
+        # A patched runtime can supersede the SDK's preferred disk image.
+        if not preferred and version[:2] != sdk_release:
+            continue
+        for device in runtime["supportedDeviceTypes"]:
+            if device["identifier"].startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-"):
+                candidates.append(((preferred, version), runtime, device))
+                break
+    require(candidates, f"No available iPhone runtime for iOS Simulator SDK {sdk_version} "
+                        f"(Xcode runtime build: {preferred_build})")
+    _, runtime, device = max(candidates, key=lambda candidate: candidate[0])
+    return runtime, device
+
+
+def ios_smoke(app, identity, sdk_name, env):
     diagnostics = ROOT / ".huxerui/mobile-smoke/ios"
     diagnostics.mkdir(parents=True, exist_ok=True)
-    devices = json.loads(capture(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
-    iphones = [device for runtime, entries in sorted(devices.items(), reverse=True)
-               if ".iOS-" in runtime for device in entries
-               if device.get("isAvailable") and device["name"].startswith("iPhone")]
-    require(bool(iphones), "The selected Xcode needs an available iPhone simulator runtime")
-    device = iphones[0]
-    udid = device["udid"]
-    booted_here = device["state"] != "Booted"
-    try:
-        if booted_here:
-            run(["xcrun", "simctl", "boot", udid])
-        run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=180)
-        run(["xcrun", "simctl", "install", udid, app], timeout=90)
-        launch = capture(["xcrun", "simctl", "launch", udid, identity], text=True)
-        (diagnostics / "launch.txt").write_text(launch, encoding="utf-8")
-        match = re.search(re.escape(identity) + r": ([0-9]+)", launch)
-        require(match is not None, "simctl did not report a launched Lychee process")
-        time.sleep(10)
-        processes = capture(["xcrun", "simctl", "spawn", udid, "launchctl", "list"], text=True)
-        require(any(re.match(r"\s*" + match.group(1) + r"\s", line) and identity in line
-                    for line in processes.splitlines()), "Lychee did not survive the iOS simulator launch")
-        run(["xcrun", "simctl", "io", udid, "screenshot", diagnostics / "launch.png"])
-        print("Installed and launched Lychee on the arm64 iOS simulator")
-    finally:
-        if booted_here:
-            subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False)
+    directory = Path(tempfile.mkdtemp(prefix="run-", dir=diagnostics))
+    with (directory / "simctl.log").open("w", encoding="utf-8") as log:
+        print(f"DEVELOPER_DIR={env['DEVELOPER_DIR']}", file=log, flush=True)
+
+        def simctl(*args, timeout=90, stdout=log):
+            print("$ xcrun simctl", *args, file=log, flush=True)
+            return run(["xcrun", "simctl", *args], stdout=stdout, stderr=log,
+                       text=True, timeout=timeout, env=env).stdout
+
+        sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+                  stdout=subprocess.PIPE, stderr=log, text=True, timeout=30, env=env).stdout.strip()
+        require(sdk_name == f"iphonesimulator{sdk}", f"Bundle SDK {sdk_name} differs from selected Xcode SDK {sdk}")
+        matches = json.loads(simctl("runtime", "match", "list", "-j", stdout=subprocess.PIPE))
+        runtimes = json.loads(simctl("list", "runtimes", "-j", stdout=subprocess.PIPE))["runtimes"]
+        runtime, device = ios_simulator_profile(sdk, matches, runtimes)
+        selection = f"{sdk_name}: {runtime['identifier']} ({runtime['buildversion']}), {device['identifier']}"
+        print(selection, flush=True)
+        print(selection, file=log, flush=True)
+        udid = simctl("create", f"Lychee-{directory.name}", device["identifier"], runtime["identifier"],
+                      stdout=subprocess.PIPE).strip()
+        failure = None
+        try:
+            simctl("bootstatus", udid, "-b", timeout=180)
+            # Exercise the app registry before submitting Lychee to the installer.
+            simctl("listapps", udid, stdout=subprocess.DEVNULL)
+            simctl("install", udid, app, timeout=90)
+            launch = simctl("launch", udid, identity, stdout=subprocess.PIPE)
+            (directory / "launch.txt").write_text(launch, encoding="utf-8")
+            match = re.search(re.escape(identity) + r": ([0-9]+)", launch)
+            require(match is not None, "simctl did not report a launched Lychee process")
+            time.sleep(10)
+            processes = simctl("spawn", udid, "launchctl", "list", stdout=subprocess.PIPE)
+            require(any(re.match(r"\s*" + match.group(1) + r"\s", line) and identity in line
+                        for line in processes.splitlines()), "Lychee did not survive the iOS simulator launch")
+            simctl("io", udid, "screenshot", directory / "launch.png")
+        except BaseException as error:
+            failure = error
+            try:
+                print(f"Smoke failed: {error}", file=log, flush=True)
+                simctl("spawn", udid, "log", "show", "--last", "5m", "--style", "compact", "--info",
+                       "--predicate", 'process IN {"installd","installcoordinationd","lsd","SpringBoard","Lychee"}',
+                       timeout=30)
+            except (OSError, subprocess.SubprocessError) as diagnostic_error:
+                error.add_note(f"Could not collect simulator logs: {diagnostic_error}")
+                # Guest logging also needs a responsive simulator. The host service
+                # can still report why this device never reached that point.
+                try:
+                    run(["/usr/bin/log", "show", "--last", "5m", "--style", "compact", "--info",
+                         "--predicate", f'process == "CoreSimulatorService" AND eventMessage CONTAINS[c] "{udid}"'],
+                        stdout=log, stderr=log, timeout=30)
+                except (OSError, subprocess.SubprocessError) as host_error:
+                    error.add_note(f"Could not collect host simulator logs: {host_error}")
+            raise
+        finally:
+            # Always attempt deletion, even if the device failed to finish booting.
+            for command in ("shutdown", "delete"):
+                try:
+                    run(["xcrun", "simctl", command, udid], stdout=log, stderr=log, timeout=60, env=env)
+                except (OSError, subprocess.SubprocessError) as cleanup_error:
+                    if failure is not None:
+                        failure.add_note(f"Could not {command} simulator {udid}: {cleanup_error}")
+                    elif command == "delete":
+                        raise
+                    else:
+                        print(f"Could not shut down simulator {udid}: {cleanup_error}", file=sys.stderr)
+    print("Installed and launched Lychee on the arm64 iOS simulator")
 
 
 def ios(args, version, core_version, code, identity):
     require(os.uname().machine == "arm64", "The official mcpp iOS integration requires an Apple Silicon Mac")
+    # Pin the effective developer directory for this build and all its simctl commands.
+    developer_dir = os.environ.get("DEVELOPER_DIR") or capture(["xcode-select", "-p"], text=True, timeout=30).strip()
+    env = dict(os.environ, DEVELOPER_DIR=developer_dir)
     # The CLI creates the framework record, Swift library integration and core
     # using the selected dependency. Version settings are the only extra input.
     settings = ROOT / ".huxerui/generated/ios/version.xcconfig"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(f"MARKETING_VERSION = {core_version}\nCURRENT_PROJECT_VERSION = {code}\n", encoding="utf-8")
-    run(["huxerui", "build", "ios", "--build-system", "mcpp", "--config", "release", "--abi", "arm64"])
+    run(["huxerui", "build", "ios", "--build-system", "mcpp", "--config", "release", "--abi", "arm64"], env=env)
     plans = list((ROOT / ".huxerui/build").glob("*/ios-simulator-arm64/release/huxerui-integration/app.json"))
     require(len(plans) == 1, "Expected exactly one official simulator integration plan")
     plan = json.loads(plans[0].read_text(encoding="utf-8"))
     require(plan["bundleIdentifier"] == identity, "Simulator integration has an incorrect bundle ID")
     app = Path(plan["bundle"])
-    verify_ios_bundle(app, core_version, code, identity, simulator=True)
-    ios_smoke(app, identity)
+    info = verify_ios_bundle(app, core_version, code, identity, simulator=True)
+    ios_smoke(app, identity, info["DTSDKName"], env)
     if not args.release:
         return
     # HuxerUI 0.5.5's CLI selects physical-device builds only through a connected
@@ -393,7 +462,7 @@ def ios(args, version, core_version, code, identity):
         "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "HUXERUI_BUILD_SYSTEM=mcpp", "HUXERUI_MCPP_PROFILE=release",
         "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY=",
         "archive",
-    ])
+    ], env=env)
     with (archive / "Info.plist").open("rb") as stream:
         archived = plistlib.load(stream)
     require(archived["ApplicationProperties"]["ApplicationPath"] == "Applications/Lychee.app",
