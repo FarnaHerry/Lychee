@@ -15,7 +15,7 @@ HuxerUI 相关流程另读官方 [C++ Modules 与 mcpp](../../.agents/skills/hux
 - 不把原始 `src/` 和转换输出同时加入编译；不手改 `.huxerui/generated/`、`target/` 或解析生成的 `mcpp.lock`。
 - `resources = "resources"` 当前由构建程序传给规则；不要误以为 manifest 缺少同名元数据就没有资源管线。
 - Linux 的 glib/fontconfig workspace 声明与 `link_linux_xpkg_closure()` 是配套设置，改一处必须核对另一处；原因见 [坑点](../../project-memory/pitfalls.md)。
-- 当前平台壳只有 Linux、Windows、macOS。manifest 另含移动端和 Web 条目不代表相应壳存在；新增平台需补全入口、资源与真实验证。
+- 平台壳包含 Linux、Windows、macOS、Android 和 iOS；移动端构建、启动及签名契约见 [mobile.yml](../../.github/workflows/mobile.yml)。Pages 是下载与软件仓库站点，不是 Web 绘画应用。
 - 保留现有增量构建；模块图或链接缓存确有失效证据时再做针对性重建，不默认 `mcpp clean`，不删除全局缓存。
 - 打包参数先查安装版本的 CLI 帮助和现有平台配置；没有验收过的包格式、签名和平台不得写成支持。
 
@@ -48,8 +48,10 @@ mcpp run
 
 ## CI 与 Release
 
-- [ci.yml](../../.github/workflows/ci.yml) 在主分支推送、PR 和手动运行时调用 [desktop.yml](../../.github/workflows/desktop.yml)，覆盖 Linux x86_64、Windows x86_64、macOS arm64 的构建、两个现有测试文件及便携包验证。
-- [release.yml](../../.github/workflows/release.yml) 仅由 `v*` 标签触发；标签必须精确匹配 manifest 版本，三平台包齐全后生成 `SHA256SUMS`，先上传草稿，上传成功再公开。
+- [ci.yml](../../.github/workflows/ci.yml) 调用 [desktop.yml](../../.github/workflows/desktop.yml) 与 [mobile.yml](../../.github/workflows/mobile.yml)：桌面构建和模型/视口测试、Android 与 iOS 构建/启动烟测，以及发行包结构检查。Python 分发边界测试由同一 CI 执行。
+- [release.yml](../../.github/workflows/release.yml) 仅由与 manifest 版本匹配的 `v*` 标签触发；三个桌面归档、deb、rpm、Android 签名 APK、iOS 明确标记 unsigned 的 IPA 齐全后生成 `SHA256SUMS`，先上传草稿再公开。
 - 版本更新、发布和失败草稿处理见 [README](../../README.md)。不得覆盖已公开的 Release 或重写标签；需要代码修复时使用新版本，避免在旧标签上伪造修复。
 - 修改工作流后先运行 `actionlint` 和相关打包助手的定向检查；原生平台证据来自实际 Actions 运行，不能以本地 YAML 解析替代。
 - 发行包必须携带应用协议与第三方许可通知；Apache-2.0 不替代所携依赖各自的许可。
+- [pages.yml](../../.github/workflows/pages.yml) 在站点更新、公开 Release 更新和手动运行时重建；标签发布通过可复用调用显式更新 Pages，不依赖 `GITHUB_TOKEN` 创建的事件再次触发工作流。
+- APT/RPM 仅收录经过校验的公开稳定 Release，保留历史版本；仓库元数据与 RPM 包使用专用 GPG 密钥签名。私钥和 Android 长期签名密钥只进入 Actions Secrets，公开密钥见 [website/lychee.asc](../../website/lychee.asc)。不得为重跑生成新的发行签名身份。

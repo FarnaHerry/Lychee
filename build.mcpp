@@ -1,14 +1,20 @@
 // The whole build program for a HuxerUI application.
 //
-// `huxerui.rules` arrives through the huxerui dependency, which re-exports it,
-// so this file names no package of its own. configure() schedules the
+// HuxerUI re-exports its rules; the native package writers are direct build
+// dependencies. configure() schedules the
 // composable transform (hcg) and the resource compiler (hrc) as build-graph
 // edges, and hands this package the scope macros and <typeinfo> that
 // `import huxerui;` needs.
 
+#if defined(__linux__)
+#include <cstdlib>
+#endif
+
 import std;
 import mcpp;
 import huxerui.rules;
+import mcpp.dist.deb;
+import mcpp.dist.rpm;
 
 namespace {
 
@@ -40,5 +46,38 @@ void link_linux_xpkg_closure() {
 
 int main() {
     link_linux_xpkg_closure();
+    mcpp::rerun_if_changed(".github/scripts/package_linux.py");
+    mcpp::rerun_if_changed(".github/scripts/package_desktop.py");
+    mcpp::rerun_if_env_changed("LYCHEE_NATIVE_PACKAGE_VERSION");
+#if defined(__linux__)
+    const std::string format = mcpp::pack_format();
+    if (format == "deb" || format == "rpm") {
+        // HuxerUI still owns the build graph. Only its default native writer
+        // is deferred so the public staged tree can receive legal files and
+        // the bundled-loader/resource fixes before the writer enumerates it.
+        if (::setenv("MCPP_PACK_FORMAT", "", 1) != 0) return 1;
+        const bool configured = huxerui::rules::configure({ .resources = "resources" });
+        if (::setenv("MCPP_PACK_FORMAT", format.c_str(), 1) != 0 || !configured) return 1;
+        if (std::system("cd \"$MCPP_MANIFEST_DIR\" && python3 .github/scripts/package_linux.py --prepare-stage") != 0)
+            return 1;
+        mcpp::dist::linux_package::options package;
+        package.target = "Lychee";
+        package.name = "lychee";
+        package.app_name = "Lychee";
+        package.categories = {"Graphics", "2DGraphics"};
+        package.icon = std::string(mcpp::manifest_dir()) + "/platform/linux/package/lychee.svg";
+        if (format == "rpm") package.depends = {"/bin/sh"};
+        if (const char* version = std::getenv("LYCHEE_NATIVE_PACKAGE_VERSION")) package.version = version;
+        auto plan = mcpp::dist::linux_package::plan_for(format, package);
+        // The public plan is extensible: every staged file is an action
+        // input, including resources and legal notices, not just the binary.
+        if (plan) {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(mcpp::pack_stage_dir())) {
+                if (entry.is_regular_file() || entry.is_symlink()) plan.inputs.push_back(entry.path().string());
+            }
+        }
+        return mcpp::dist::linux_package::submit(plan) ? 0 : 1;
+    }
+#endif
     return huxerui::rules::configure({ .resources = "resources" }) ? 0 : 1;
 }

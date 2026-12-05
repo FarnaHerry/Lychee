@@ -7,6 +7,7 @@ standard    = "c++23"
 description = "A cross-platform painting app built with HuxerUI and mcpp"
 license     = "Apache-2.0"
 repo        = "https://github.com/FarnaHerry/Lychee"
+authors     = ["Lychee contributors <108510510+FarnaHerry@users.noreply.github.com>"]
 
 # The identity the platform shells and package formats use. `id` is the
 # reverse-DNS application identifier an Android, iOS, or macOS package needs.
@@ -20,6 +21,10 @@ id   = "io.github.farnaherry.lychee"
 # which carries the namespace.
 [dependencies]
 huxerui.huxerui = "0.5.5"
+
+[build-dependencies]
+# The application customizes native Linux writers rather than importing them through HuxerUI's private graph.
+mcpp.plugins = { version = "0.26.1", host-module = true, features = ["dist-deb", "dist-rpm"] }
 
 [dev-dependencies]
 mcpplibs.mtest = "0.11.3"

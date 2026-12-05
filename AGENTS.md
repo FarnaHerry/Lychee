@@ -16,7 +16,7 @@ Lychee 是使用 C++23 Modules、HuxerUI 与 mcpp 的绘画应用。
 | [src/canvas.cppm](src/canvas.cppm) | 文档坐标映射、绘制、命中与指针生命周期 |
 | [resources/strings/](resources/strings/) | 默认英文与中文文案 |
 | [tests/](tests/) | 模型及视口回归；不等于原生 UI 验收 |
-| [.github/workflows/](.github/workflows/) | 三平台 CI、可复用构建打包与标签触发的 Release |
+| [.github/workflows/](.github/workflows/) | 桌面与移动端 CI、标签 Release、Pages 下载页与签名 APT/RPM 仓库 |
 
 ## 按任务必读
 

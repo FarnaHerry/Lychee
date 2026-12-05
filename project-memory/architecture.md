@@ -18,7 +18,7 @@
 | [src/canvas.cppm](../src/canvas.cppm)，模块 `lychee.canvas` | `PaperSize`、`CanvasViewport`、`FitCanvas`、`PaintDrawing` 与 `DrawingInput::Extension` |
 | [build.mcpp](../build.mcpp) | Linux 库闭包设置，以及 `huxerui.rules::configure({.resources = "resources"})` |
 | [resources/strings/](../resources/strings/) | 英文默认资源与中文覆盖；生成 `app.resources` 供 UI 导入 |
-| [platform/](../platform/) | Linux、Windows、macOS 入口和壳配置 |
+| [platform/](../platform/) | Linux、Windows、macOS 入口，以及 Android Gradle 与 iOS Xcode 平台壳 |
 
 [mcpp.toml](../mcpp.toml) 声明 C++23、应用目标 `Lychee`、`huxerui.huxerui` 及测试依赖 `mcpplibs.mtest`。
 HuxerUI 规则拥有源码选择、`hcg` 转换与 `hrc` 资源编译；`[build] sources = []` 避免原始与转换后的源重复链接。
@@ -49,10 +49,11 @@ HuxerUI 规则拥有源码选择、`hcg` 转换与 `hrc` 资源编译；`[build]
 - [test_canvas.cpp](../tests/test_canvas.cpp) 有 4 个视口用例，覆盖横纵留白、缩放、纸外坐标与塌缩；不驱动原生指针扩展或键盘。
 - 既有 Linux 交互烟测在隔离 Xwayland 与软件 GL 下完成；包含常规窗口、480 × 640 窄窗、历史/焦点、笔宽端点及纸外裁切。这不是本次重新运行，也不是正式最小窗口约束。
 - 原生 Wayland 仍有启动限制，详见 [坑点](pitfalls.md)。Windows、macOS 的壳存在，但没有本项目实机验收结论。
-- manifest 含 Android、iOS 和 Web 的配置条目，当前仓库没有对应平台壳；不能据此声明已支持、可打包或已发布。
+- Android 与 iOS 的自动化构建/启动由 [移动端工作流](../.github/workflows/mobile.yml) 定义，结果以对应 Actions 运行为准；iOS 发行 IPA 未签名，不能直接在普通设备安装。Pages 只提供下载和仓库，不提供 Web 版绘画运行时。
 
 ## 开源与自动化入口
 
 - 仓库为 [FarnaHerry/Lychee](https://github.com/FarnaHerry/Lychee)，应用协议为 [Apache-2.0](../LICENSE)；[NOTICE](../NOTICE) 和 [HuxerUI 许可](../licenses/HuxerUI.txt) 保留来源归属。
-- [CI](../.github/workflows/ci.yml) 与 [Release](../.github/workflows/release.yml) 共用 [桌面构建打包工作流](../.github/workflows/desktop.yml)，覆盖 Linux x86_64、Windows x86_64、macOS arm64。测试与包结构校验不等于实机绘画或签名验收。
-- Release 由与 manifest 版本匹配的 `v*` 标签触发，发布三个便携归档及 SHA-256 校验文件；不声明 Android/iOS/Web、商店分发或签名公证支持。
+- [CI](../.github/workflows/ci.yml) 与 [Release](../.github/workflows/release.yml) 复用桌面和移动端工作流；测试、包结构检查和模拟器烟测不等于全设备实机绘画验收。
+- Release 由与 manifest 版本匹配的 `v*` 标签触发，完整产物集包含桌面归档、deb/rpm、Android 签名 APK、iOS unsigned IPA 及 SHA-256 校验文件；没有 App Store、TestFlight 或 Google Play 上传步骤。
+- [Pages 工作流](../.github/workflows/pages.yml) 从公开稳定 Release 重建下载页及签名 APT/RPM 仓库；[构建助手](../.github/scripts/build_pages.py) 校验下载包后交给仓库工具生成元数据。没有稳定 Release 时发布可验证的空仓库，不伪造可下载版本。

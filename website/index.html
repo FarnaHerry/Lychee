@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Lychee 绘画应用下载、Android 与 iOS 构建、签名的 Debian/Ubuntu APT 和 RPM 软件仓库。">
+  <meta name="color-scheme" content="light dark">
+  <title>下载与软件仓库 · Lychee</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="skip-link" href="#content">跳到正文</a>
+    <a class="brand" href="./"><img src="icon.svg" width="40" height="40" alt="">Lychee</a>
+    <nav aria-label="主导航">
+      <a href="#downloads">下载</a>
+      <a href="#repositories">Linux 软件仓库</a>
+      <a href="https://github.com/@REPOSITORY@">源码</a>
+    </nav>
+  </header>
+  <main>
+    <h1 id="content" tabindex="-1">留一点空间，画下一个想法。</h1>
+    <p class="intro">使用 C++23 Modules、HuxerUI 与 mcpp 构建的轻量绘画工作区。六种颜色、可调笔宽，以及撤销和重做。</p>
+    <p class="warning"><strong>画作只保存在内存中。</strong>当前没有保存、恢复或导出功能，关闭应用就会丢失画作。请勿用于需要保留的作品。</p>
+
+    <section id="downloads">
+      <h2>下载</h2>
+      <p>@STATUS@</p>
+      @DOWNLOADS@
+      <p><a href="https://github.com/@REPOSITORY@/releases">全部版本与发行说明</a> · <a href="https://github.com/@REPOSITORY@/actions/workflows/ci.yml">查看 CI 结果</a></p>
+      <ul>
+        <li>Android APK 使用固定的发行密钥签名，可侧载；不是 Google Play 商店发行。</li>
+        <li>iOS IPA <strong>未签名</strong>，必须自行签名后侧载；无法在普通设备上直接安装，不是 App Store / TestFlight 发行。</li>
+        <li>macOS 归档未使用 Developer ID 签名，也未经公证。Linux 原生 Wayland 仍有已知启动限制。</li>
+        <li>CI 构建与启动烟测不代表所有设备、触控或图形后端已通过实机验收。</li>
+      </ul>
+    </section>
+
+    <section id="repositories">
+      <h2>Linux 软件仓库</h2>
+      <p>仅收录公开的稳定 Release；预发布版本不会进入稳定仓库。当前架构为 amd64 / x86_64。安装前需要可用的 GTK 4 图形环境。</p>
+      <p>仓库签名密钥指纹：<code class="fingerprint">@FINGERPRINT@</code>。请从源码仓库中的 <a href="https://github.com/@REPOSITORY@/blob/main/website/lychee.asc">公开密钥</a>独立核对，不要禁用签名检查。</p>
+
+      <h3 id="apt-title">Debian / Ubuntu · APT</h3>
+      <p>先安装 <code>curl</code> 与 <code>ca-certificates</code>，再执行：</p>
+      <pre tabindex="0" role="region" aria-labelledby="apt-title"><code>sudo install -d -m 0755 /etc/apt/keyrings
+curl --fail --location --proto '=https' '@BASE_URL@/apt/lychee.asc' \
+  | sudo tee /etc/apt/keyrings/lychee.asc &gt; /dev/null
+sudo chmod 0644 /etc/apt/keyrings/lychee.asc
+printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/lychee.asc] @BASE_URL@/apt stable main' \
+  | sudo tee /etc/apt/sources.list.d/lychee.list
+sudo apt update
+sudo apt install lychee</code></pre>
+      <p><a href="apt/dists/stable/InRelease">APT 签名索引</a> · <a href="apt/lychee.asc">APT 公开密钥</a></p>
+
+      <h3 id="rpm-title">Fedora / RPM · DNF</h3>
+      <pre tabindex="0" role="region" aria-labelledby="rpm-title"><code>sudo curl --fail --location --proto '=https' \
+  '@BASE_URL@/rpm/lychee.repo' --output /etc/yum.repos.d/lychee.repo
+sudo dnf install lychee</code></pre>
+      <p>首次导入密钥时核对上方指纹。配置同时启用包签名 <code>gpgcheck=1</code> 和元数据签名 <code>repo_gpgcheck=1</code>。</p>
+      <p><a href="rpm/lychee.repo">DNF 仓库配置</a> · <a href="rpm/x86_64/repodata/repomd.xml.asc">RPM 元数据签名</a> · <a href="rpm/lychee.asc">RPM 公开密钥</a></p>
+    </section>
+  </main>
+  <footer>
+    <p>Lychee contributors · <a href="LICENSE">Apache-2.0</a> · <a href="NOTICE">第三方归属</a> · <a href="licenses/HuxerUI.txt">HuxerUI 许可</a> · <a href="https://github.com/@REPOSITORY@/blob/main/README.md">使用与发布说明</a></p>
+    <p>本站仅提供下载与软件仓库，不是在浏览器中运行的绘画应用。</p>
+  </footer>
+</body>
+</html>
