@@ -102,10 +102,12 @@ def windows_runtime(tree):
 
 
 def macos_bundle(work, payload, profile):
-    image = work / "Lychee.dmg"
-    subprocess.run(["mcpp", "pack", "Lychee", "--profile", profile, "--pkg-format", "dmg",
-                    "--output", str(image)], check=True)
-    require_file(image)
+    result = subprocess.run(["mcpp", "pack", "Lychee", "--profile", profile, "--pkg-format", "dmg",
+                             "--message-format", "json"], check=True, stdout=subprocess.PIPE, text=True)
+    packed = json.loads(result.stdout)["data"]["artifacts"]
+    if len(packed) != 1:
+        raise RuntimeError(f"Expected one macOS disk image, found {packed}")
+    image = require_file(Path(packed[0]["path"]))
     mount = work / "mount"
     mount.mkdir()
     subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(image)], check=True)

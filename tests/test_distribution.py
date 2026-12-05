@@ -2,13 +2,16 @@
 
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import os
+import plistlib
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/build_pages.py"
@@ -19,6 +22,7 @@ sys.path.insert(0, str(SCRIPT.parent))
 import build_repositories as REPOSITORIES
 import package_linux as LINUX
 import package_mobile as MOBILE
+import package_desktop as DESKTOP
 
 
 def release(tag, *, draft=False, prerelease=False, assets=()):
@@ -119,6 +123,57 @@ class NativePackageBoundaries(unittest.TestCase):
             path.write_bytes(header + struct.pack("<6I", 0x32, 24, 7, 0, 0, 0))
             with self.assertRaisesRegex(RuntimeError, "wrong Apple platform"):
                 MOBILE.verify_macho(path, platform=2)
+
+
+class DesktopPackageBoundaries(unittest.TestCase):
+    def test_macos_bundle_preserves_contents_from_the_reported_image_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work = root / "work"
+            work.mkdir()
+            payload = root / "payload"
+            payload.mkdir()
+            image = root / "build output" / "Lychee.dmg"
+            image.parent.mkdir()
+            image.write_bytes(b"disk image fixture")
+            contents = {
+                "Contents/MacOS/Lychee": b"application executable",
+                "Contents/Info.plist": plistlib.dumps({
+                    "CFBundleExecutable": "Lychee",
+                    "CFBundleIdentifier": "io.github.farnaherry.lychee",
+                }),
+                "Contents/Resources/AppIcon.icns": b"application icon",
+                "Contents/Resources/HuxerUI/huxerui/resources.bin": b"compiled application resources",
+            }
+
+            def run(command, **kwargs):
+                if command[0] == "mcpp":
+                    return subprocess.CompletedProcess(command, 0, stdout=json.dumps({
+                        "data": {"artifacts": [{"path": str(image)}]},
+                    }))
+                if command[:2] == ["hdiutil", "attach"]:
+                    self.assertEqual(Path(command[-1]), image)
+                    mount = Path(command[command.index("-mountpoint") + 1])
+                    for relative, data in contents.items():
+                        destination = mount / "Lychee.app" / relative
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.write_bytes(data)
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(DESKTOP.subprocess, "run", side_effect=run):
+                DESKTOP.macos_bundle(work, payload, "release")
+            for relative, data in contents.items():
+                self.assertEqual((payload / "Lychee.app" / relative).read_bytes(), data)
+
+    def test_macos_package_requires_one_reported_image(self):
+        for artifacts in ([], [{"path": "first.dmg"}, {"path": "second.dmg"}]):
+            with self.subTest(artifacts=artifacts), tempfile.TemporaryDirectory() as temporary:
+                result = subprocess.CompletedProcess([], 0, stdout=json.dumps({
+                    "data": {"artifacts": artifacts},
+                }))
+                with patch.object(DESKTOP.subprocess, "run", return_value=result):
+                    with self.assertRaisesRegex(RuntimeError, "Expected one macOS disk image"):
+                        DESKTOP.macos_bundle(Path(temporary), Path(temporary) / "payload", "release")
 
 
 if __name__ == "__main__":
