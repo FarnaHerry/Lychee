@@ -1,0 +1,44 @@
+// The whole build program for a HuxerUI application.
+//
+// `huxerui.rules` arrives through the huxerui dependency, which re-exports it,
+// so this file names no package of its own. configure() schedules the
+// composable transform (hcg) and the resource compiler (hrc) as build-graph
+// edges, and hands this package the scope macros and <typeinfo> that
+// `import huxerui;` needs.
+
+import std;
+import mcpp;
+import huxerui.rules;
+
+namespace {
+
+// Linux only. huxerui.huxerui links glib and fontconfig from the xim payloads
+// with -L but no rpath, so at load time both resolve through subos/default/lib:
+// glib 2.88.3 is linked but the active 2.80.0 is loaded, and fontconfig falls
+// back to the host /usr/lib64 because its .pc names lib/x86_64-linux-gnu while
+// the .so sits in lib/. mcpp rejects that as a runtime closure defect. Adding
+// each package's lib/ as a search path and an rpath makes the linked file and
+// the loaded file the same one.
+void link_linux_xpkg_closure() {
+    if (std::string_view(mcpp::target_os()) != "linux") {
+        return;
+    }
+    for (const char* pkg : {"glib", "fontconfig"}) {
+        const std::string root = mcpp::xpkg_dir("xim", pkg);
+        if (root.empty()) continue;
+        const std::filesystem::path lib_dir = std::filesystem::path(root) / "lib";
+        std::error_code ec;
+        if (!std::filesystem::is_directory(lib_dir, ec)) continue;
+        const std::string dir = lib_dir.string();
+        mcpp::link_search(dir.c_str());
+        const std::string rpath_flag = "-Wl,-rpath," + dir;
+        mcpp::link_flag(rpath_flag.c_str());
+    }
+}
+
+} // namespace
+
+int main() {
+    link_linux_xpkg_closure();
+    return huxerui::rules::configure({ .resources = "resources" }) ? 0 : 1;
+}

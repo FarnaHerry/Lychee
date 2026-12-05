@@ -1,0 +1,113 @@
+# mcpp's default standard. huxerui.rules runs in this package's build program
+# and imports the official mcpp:plugins distribution members, which need C++23.
+[package]
+name        = "Lychee"
+version     = "0.1.0"
+standard    = "c++23"
+description = "A cross-platform painting app built with HuxerUI and mcpp"
+license     = "Apache-2.0"
+repo        = "https://github.com/FarnaHerry/Lychee"
+
+# The identity the platform shells and package formats use. `id` is the
+# reverse-DNS application identifier an Android, iOS, or macOS package needs.
+[package.metadata.huxerui]
+name = "Lychee"
+id   = "io.github.farnaherry.lychee"
+
+# The EXACT package identity, not a bare name: namespace omission means
+# `mcpplibs` only, and mcpp's bare-name fallback is deprecated
+# ("This fallback is removed in 2026.9"). huxerui.huxerui renders the selector,
+# which carries the namespace.
+[dependencies]
+huxerui.huxerui = "0.5.5"
+
+[dev-dependencies]
+mcpplibs.mtest = "0.11.3"
+
+# The root build program needs its own package bindings for the Linux
+# link/load search paths; dependency-only xpkg bindings are not visible to it.
+[target.'cfg(all(os = "linux", not(env = "android")))'.xlings.workspace]
+"xim:glib" = "2.88.3"
+"xim:fontconfig" = "2.15.0.1"
+
+# `import std;` on iOS needs a C++ standard library built for this application: the module is made from the
+# toolchain's libc++ headers, and the libc++ in the iOS SDK does not carry every symbol those headers name.
+[target.'cfg(os = "ios")'.dependencies]
+llvm.libcxx = "22.1.8.3"
+# Below the toolchain's own iOS floor, the core needs the compiler's runtime builtins built for it.
+llvm.compiler-rt-builtins = "22.1.8.6"
+
+# `app` is a program on the desktop and the Web and the application's shared library on Android.
+# The platform shell owns the process entry, so each desktop and Apple platform names its own. On
+# the Web and Android the platform layer starts the application, so the image has no program start.
+[targets.Lychee]
+kind = "app"
+main = "platform/linux/main.cpp"
+windows_subsystem = "windows"
+
+[target.'cfg(os = "windows")'.targets.Lychee]
+main = "platform/windows/main.cpp"
+
+[target.'cfg(os = "macos")'.targets.Lychee]
+main = "platform/macos/main.cpp"
+
+[target.'cfg(os = "ios")'.targets.Lychee]
+main = "platform/ios/App/main.mm"
+
+[target.'cfg(os = "emscripten")'.targets.Lychee]
+main = false
+
+[target.'cfg(env = "android")'.targets.Lychee]
+main = false
+
+[build]
+# huxerui.rules owns the source selection: a build program can ADD a source but
+# cannot replace one, so a package that also globbed src/**/*.cpp would link
+# both the original and the transformed copy of every composable.
+sources = []
+# The iOS deployment minimum, as the Xcode shell's IPHONEOS_DEPLOYMENT_TARGET and the CMake integration state it.
+ios_deployment_target = "15.0"
+
+# The Web build's exception model; HuxerUI requires it, and only the root package can grant it.
+[target.'cfg(os = "emscripten")'.abi]
+exceptions = true
+
+# The Windows executable's icon and the version metadata its Properties dialog
+# shows. FILEVERSION, ProductName, FileDescription and CompanyName all default
+# from [package], so this one line is the whole thing.
+#
+# ONLY PE TARGETS COMPILE THIS. On Linux and macOS the table is inapplicable --
+# no resource units, no diagnostics, byte-identical build -- so it is written
+# unconditionally and needs no cfg(windows) predicate. The file's existence IS
+# checked on every target, which is what catches a typo on the Linux build
+# rather than on the Windows one.
+[resources]
+icon = "assets/app.ico"
+
+# The C++ runtime inside the application's shared library on Android, as the CMake integration's `c++_static`.
+# `runner` is what `huxerui run android --no-shell` starts the APK with; through the Gradle shell the CLI installs
+# and launches it with adb, as for CMake.
+[target.aarch64-linux-android]
+cxx_runtime = "self-contained"
+runner = ["adb-run"]
+
+[target.x86_64-linux-android]
+cxx_runtime = "self-contained"
+runner = ["adb-run"]
+
+# What `huxerui run ios --no-shell` starts the Simulator bundle with; through the Xcode shell the CLI uses simctl.
+[target.aarch64-ios-sim]
+runner = ["simctl-run"]
+
+[target.aarch64-ios-sim.xlings.workspace]
+"xim:apple-simulator-tools" = "0.3.0"
+
+# The release profiles `huxerui build`, `run`, and `package` select with `--optimization size|minsize` and
+# `--lto on`, as the CMake integration's HUXERUI_OPTIMIZATION and HUXERUI_ENABLE_LTO. A profile of your own states
+# each setting in which it differs from mcpp's defaults for one, so each restates what release gives.
+[profile]
+release-size        = { opt = "s", debug = false, ndebug = true, trim_paths = true }
+release-minsize     = { opt = "z", debug = false, ndebug = true, trim_paths = true }
+release-lto         = { opt = 2, debug = false, ndebug = true, trim_paths = true, lto = true }
+release-size-lto    = { opt = "s", debug = false, ndebug = true, trim_paths = true, lto = true }
+release-minsize-lto = { opt = "z", debug = false, ndebug = true, trim_paths = true, lto = true }

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Lychee
+Exec=lychee
+Icon=lychee
+Categories=Utility;
+Terminal=false

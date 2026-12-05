@@ -1,0 +1,36 @@
+Lychee
+Copyright 2026 Lychee contributors
+
+Lychee's original application contributions are licensed under the Apache
+License, Version 2.0. See LICENSE for the complete license text.
+Project: https://github.com/FarnaHerry/Lychee
+
+HuxerUI attribution
+------------------
+This project uses HuxerUI and includes material derived from its application
+template and its huxerui-app-development skill and reference documentation.
+The application template provides the starting build configuration and platform
+shells; the upstream skill material is retained under
+.agents/skills/huxerui-app-development/ and may be adapted for this project.
+
+Copyright (c) 2026 HuxerUI
+Upstream: https://github.com/Sunrisepeak/HuxerUI
+
+The selected HuxerUI 0.5.5 distribution's LICENSE contains the MIT License and
+the Unicode License V3 notice for Unicode character data in
+src/text/unicode_text_properties.inc. That LICENSE is reproduced verbatim in
+licenses/HuxerUI.txt, including:
+
+Copyright (c) 2026 HuxerUI
+Copyright © 1991-2026 Unicode, Inc.
+
+The selected distribution's package manifest labels HuxerUI as Apache-2.0,
+but its actual LICENSE contains MIT and Unicode License V3 terms. We preserve
+the actual license text and notices rather than treating the manifest label
+as a replacement license grant. This metadata discrepancy is not resolved
+by Lychee's application license.
+
+This NOTICE records attribution only and does not modify any license or
+relicense third-party code, template material, skill material, documentation,
+data, or bundled runtime dependencies. Their respective licenses and notices
+remain applicable and must be retained when distributing those materials.
