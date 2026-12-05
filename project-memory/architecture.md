@@ -4,7 +4,8 @@
 
 - 单工作区绘画：点按圆点、连续拖动画线，六种画笔色，笔宽 1–40 文档像素。
 - 撤销、重做、可撤销清空；Ctrl 或 Meta 加 Z 撤销，加 Shift+Z 或 Y 重做；Esc 取消活动笔画。
-- 固定 1200 × 800 文档，纸面随可用区域等比缩放、居中；工具组使用 `Flow` 换行。
+- 固定 1200 × 800 文档，纸面随可用区域等比缩放、居中；按 `UseViewportClass()` 精简窄窗说明和间距。工具组使用 `Flow` 换行，长说明随工具区滚动；工具区与画布按 1:3 分配剩余高度，短横窗也为画布保留空间，底部显示简短未保存提示。
+- 外观默认跟随系统，也可显式选浅色或深色；`App` 持有本次运行的可选亮度覆盖，并从对应 Material 主题工厂构建完整主题。白纸和笔画属于文档内容，不随 UI 换色。
 - 画作仅存内存，没有保存、恢复或导出入口；关闭窗口丢弃当前工作区。界面已有中英文会话提示。
 
 这些是当前实现，不是持久化、多文档、图层或移动端能力承诺。
@@ -13,7 +14,7 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| [src/app.cppm](../src/app.cppm)，模块 `app` | `Workspace` 持有状态；`HistoryControls`、`PaintingSurface`、`DocumentStatus` 组装 UI；`HandleHistoryKey` 处理按键 |
+| [src/app.cppm](../src/app.cppm)，模块 `app` | `App` 持有外观选择，`Workspace` 持有文档与画笔状态；外观、画笔、历史、画布与状态组件组装 UI；`HandleHistoryKey` 处理按键 |
 | [src/drawing.cppm](../src/drawing.cppm)，模块 `lychee.drawing` | `Stroke`、`Drawing`、活动笔画和编辑历史；使用 HuxerUI 的颜色、点和路径类型，但不持有节点或磁盘资源 |
 | [src/canvas.cppm](../src/canvas.cppm)，模块 `lychee.canvas` | `PaperSize`、`CanvasViewport`、`FitCanvas`、`PaintDrawing` 与 `DrawingInput::Extension` |
 | [build.mcpp](../build.mcpp) | Linux 库闭包设置、iOS 当前链接闭包的核心归档适配，以及 `huxerui.rules::configure({.resources = "resources"})` |
@@ -27,6 +28,7 @@ HuxerUI 规则拥有源码选择、`hcg` 转换与 `hrc` 资源编译；`[build]
 ## 状态、历史与所有权
 
 - `Workspace` 用 `UseState` 分别持有 `Drawing`、颜色和笔宽，并用 `UseViewHandle` 持有画布焦点目标。
+- 窄宽切换不分叉文档所有者或替换主题容器类型；画布保留稳定 key，外观/视口重组不重建文档、画笔或历史状态。
 - `Drawing` 不可复制、可移动。`State<Drawing>` 回调经 `Update` 原地修改；`Strokes()` 返回常量引用，绘制不复制文档。
 - 活动笔画与已完成笔画分开；`Begin` 固定当前颜色/笔宽，重复位置不扩展路径，`Finish` 追加抬起位置后提交。
 - 编辑历史分新增笔画和清空；撤销/重做通过移动笔画或笔画向量转移资源，不为每次编辑复制整份画作。

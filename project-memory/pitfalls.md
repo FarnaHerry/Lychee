@@ -10,12 +10,13 @@
 - 维护：升级依赖时一起核对两处，不复制本机绝对路径、不关闭闭包校验；链接参数确已变化而缓存仍旧时再做针对性重建。
 - 验证入口：[构建与测试技能](../project-skills/lychee-build-and-test/SKILL.md) 的依赖/启动链路检查。
 
-## 原生 Wayland 启动仍未验收
+## GTK 4.16.13 在 linux-dmabuf v6 下启动崩溃
 
-- 当前环境观测：默认 Wayland 路径在 GTK 初始化阶段崩溃；这是启动绘画页前的问题，不是已确认的笔画模型缺陷。
-- 证据边界：既有交互烟测使用隔离 Xwayland 与软件 GL，不能据此宣称原生 Wayland 正常。
-- 尚未确证通用根因或完成产品级修复。遇到同类问题保留实际启动环境与诊断信息，核对所选 GTK/驱动/包，而非给应用全局强设 X11。
-- 不修改用户会话、默认工具链或全局渲染设置来伪造通过。
+- 已定位：所选 GTK 4.16.13 将合成器公布的 `zwp_linux_dmabuf_v1` 版本原样传给 `wl_registry_bind`。当前 KWin 公布 v6，该版本不再发送 `main_device`；GTK 依赖该事件初始化反馈集合，随后在 `linux_dmabuf_tranche_done` 解引用空指针。崩溃发生在 GTK 初始化、进入绘画页之前，本地 core 与 Wayland 协议日志均指向此路径。
+- 依赖层修复：给 GTK 包回移绑定版本上限（`MIN(version, 5)`），或整体升级到已限制版本的 GTK 及其兼容依赖；不能只换一个共享库。机制与上游证据见 [GTK 同类问题](https://github.com/niri-wm/niri/issues/4586)。当前 xim GTK 发布只有 4.16.13，Lychee 尚未携带该依赖修复。
+- 临时运行：`GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 mcpp run --toolchain llvm@23.1.6`。已在当前桌面观察到完整绘画页；这仅为进程级 X11/软件 GL 规避，不是默认配置或原生 Wayland 验收。当前包内 Mesa 还报告该 Intel GPU 需要 `INTEL_FORCE_PROBE`，不应靠强制启用未支持硬件作为产品修复。
+- `Locale not supported` 与 GIO 的 `ELFCLASS32` 告警需分别核对所选 libc 的 locale 与插件架构/搜索路径；本次段错误的崩溃栈不在这些位置。不要通过屏蔽告警声称已修复。
+- 不修改用户会话、合成器、默认工具链、已安装包或全局渲染设置来伪造通过；应用入口不强设 X11。
 
 ## 不支持的绘制路径会误导截图验收
 
