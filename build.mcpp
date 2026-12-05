@@ -16,6 +16,50 @@ import huxerui.rules;
 import mcpp.dist.deb;
 import mcpp.dist.rpm;
 
+// mcpp's final link edge is the authoritative object closure for the program.
+// The installed HuxerUI iOS action scans obj/ recursively, which can include
+// stale or alternate dependency contexts. This action delegates closure
+// selection to Ninja's target query and keeps HuxerUI's generated link tail.
+bool configure_ios_core() {
+    if (std::string_view(mcpp::target_os()) != "ios") return true;
+    const std::string output = "${mcpp.bin_dir}/lychee-ios-core/Lychee";
+    const std::string archive = output + "/libLychee_huxerui.a";
+    const std::string link_options = output + "/link.rsp";
+    const std::string linked = "${mcpp.target_file:Lychee}";
+    const std::string entry =
+        (std::filesystem::path(mcpp::manifest_dir()) / "platform/ios/App/main.mm").string();
+    const std::string link_tail =
+        std::string(mcpp::out_dir()) + "/hrc/ios/Lychee/link-tail.rsp";
+    const std::string helper =
+        (std::filesystem::path(mcpp::manifest_dir()) /
+         "platform/ios/Scripts/package_mcpp_core.py").string();
+    mcpp::action action;
+    action.id = "ios-core-authoritative";
+    action.role = "artifact";
+    action.description = "iOS application core Lychee (mcpp link closure)";
+    action.arg("python3");
+    action.arg(helper.c_str());
+    action.arg("--target");
+    action.arg(linked.c_str());
+    action.arg("--entry");
+    action.arg(entry.c_str());
+    action.arg("--ninja");
+    action.arg(mcpp::ninja_program());
+    action.arg("--link-tail");
+    action.arg(link_tail.c_str());
+    action.arg("--output");
+    action.arg(output.c_str());
+    action.input(linked.c_str());
+    action.input(entry.c_str());
+    action.input(link_tail.c_str());
+    action.input(helper.c_str());
+    action.output(archive.c_str());
+    action.output(link_options.c_str());
+    action.output((output + "/resources").c_str());
+    action.submit();
+    return true;
+}
+
 namespace {
 
 // Linux only. huxerui.huxerui links glib and fontconfig from the xim payloads
@@ -79,5 +123,6 @@ int main() {
         return mcpp::dist::linux_package::submit(plan) ? 0 : 1;
     }
 #endif
-    return huxerui::rules::configure({ .resources = "resources" }) ? 0 : 1;
+    const bool configured = huxerui::rules::configure({ .resources = "resources" });
+    return configured && configure_ios_core() ? 0 : 1;
 }

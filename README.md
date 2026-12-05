@@ -85,10 +85,12 @@ mcpp run --toolchain llvm@23.1.6 --print-launch --message-format json
 ```bash
 mcpp test drawing --toolchain llvm@23.1.6
 mcpp test canvas --toolchain llvm@23.1.6
+python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 - [`test_drawing.cpp`](tests/test_drawing.cpp)：笔画提交/取消、历史边界、撤销/重做、清空、分支及画笔参数。
 - [`test_canvas.cpp`](tests/test_canvas.cpp)：纸面缩放、居中、留白、坐标反变换与空间塌缩。
+- Python 回归覆盖分发边界、移动端烟测失败处理，以及 iOS 核心归档的当前链接输入选择；不替代真实模拟器启动。
 
 这些是模型与视口数学测试，不会替代真实窗口里的绘画、焦点和快捷键检查。修改代码前先读[开发规范](AGENTS.md)及[构建与测试技能](project-skills/lychee-build-and-test/SKILL.md)。
 

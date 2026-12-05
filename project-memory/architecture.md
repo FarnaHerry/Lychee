@@ -16,7 +16,7 @@
 | [src/app.cppm](../src/app.cppm)，模块 `app` | `Workspace` 持有状态；`HistoryControls`、`PaintingSurface`、`DocumentStatus` 组装 UI；`HandleHistoryKey` 处理按键 |
 | [src/drawing.cppm](../src/drawing.cppm)，模块 `lychee.drawing` | `Stroke`、`Drawing`、活动笔画和编辑历史；使用 HuxerUI 的颜色、点和路径类型，但不持有节点或磁盘资源 |
 | [src/canvas.cppm](../src/canvas.cppm)，模块 `lychee.canvas` | `PaperSize`、`CanvasViewport`、`FitCanvas`、`PaintDrawing` 与 `DrawingInput::Extension` |
-| [build.mcpp](../build.mcpp) | Linux 库闭包设置，以及 `huxerui.rules::configure({.resources = "resources"})` |
+| [build.mcpp](../build.mcpp) | Linux 库闭包设置、iOS 当前链接闭包的核心归档适配，以及 `huxerui.rules::configure({.resources = "resources"})` |
 | [resources/strings/](../resources/strings/) | 英文默认资源与中文覆盖；生成 `app.resources` 供 UI 导入 |
 | [platform/](../platform/) | Linux、Windows、macOS 入口，以及 Android Gradle 与 iOS Xcode 平台壳 |
 

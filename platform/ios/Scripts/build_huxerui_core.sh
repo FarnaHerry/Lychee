@@ -66,15 +66,16 @@ if [ "$HUXERUI_BUILD_SYSTEM" = mcpp ]; then
     echo "error: mcpp reported no application artifact; see $HUXERUI_MCPP_REPORT" >&2
     exit 1
   fi
-  HUXERUI_MCPP_CORE=$(dirname "$HUXERUI_MCPP_PROGRAM")/huxerui-ios
-  set -- "$HUXERUI_MCPP_CORE"/*/
-  if [ "$#" -ne 1 ] || [ ! -f "$1/link.rsp" ]; then
-    echo "error: mcpp produced no application core under $HUXERUI_MCPP_CORE" >&2
+  HUXERUI_MCPP_CORE=$(dirname "$HUXERUI_MCPP_PROGRAM")/lychee-ios-core
+  HUXERUI_MCPP_PACKAGE="$HUXERUI_MCPP_CORE/Lychee"
+  if [ ! -f "$HUXERUI_MCPP_PACKAGE/link.rsp" ] || [ ! -f "$HUXERUI_MCPP_PACKAGE/libLychee_huxerui.a" ]; then
+    echo "error: mcpp produced no authoritative iOS core at $HUXERUI_MCPP_PACKAGE" >&2
     exit 1
   fi
-  # The core keeps the location mcpp gave it; the shell reads it where it reads a CMake core.
+  # This consumer-owned archive uses the current Ninja link inputs, avoiding
+  # stale dependency contexts from HuxerUI's recursive obj/ collection.
   rm -rf "$HUXERUI_CORE_BUILD_DIR/huxerui-ios/lychee"
-  ln -s "${1%/}" "$HUXERUI_CORE_BUILD_DIR/huxerui-ios/lychee"
+  ln -s "$HUXERUI_MCPP_PACKAGE" "$HUXERUI_CORE_BUILD_DIR/huxerui-ios/lychee"
   exit 0
 fi
 

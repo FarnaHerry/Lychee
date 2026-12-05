@@ -37,7 +37,7 @@ jobs:
       - name: Check distribution helpers and boundary cases
         run: |
           python3 -m py_compile .github/scripts/*.py
-          python3 -m unittest discover -s tests -p 'test_distribution.py' -v
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
 
   desktop:
     name: Build, test and package

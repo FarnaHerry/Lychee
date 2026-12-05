@@ -17,6 +17,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -179,6 +180,33 @@ def android(args, version, code, identity):
     print(output.relative_to(ROOT))
 
 
+def android_run(emulator, arguments, *, timeout=30, check=True, **kwargs):
+    """Bound adb commands while also watching the emulator they depend on."""
+    arguments = [str(arg) for arg in arguments]
+    process = subprocess.Popen(arguments, cwd=ROOT, **kwargs)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            status = emulator.poll()
+            require(status is None,
+                    f"Android emulator exited with status {status}; see .huxerui/mobile-smoke/android/emulator.log")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(arguments, timeout)
+            try:
+                stdout, stderr = process.communicate(timeout=min(1, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+            result = subprocess.CompletedProcess(arguments, process.returncode, stdout, stderr)
+            if check:
+                result.check_returncode()
+            return result
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=15)
+
+
 def android_smoke(sdk, apk, identity):
     diagnostics = ROOT / ".huxerui/mobile-smoke/android"
     diagnostics.mkdir(parents=True, exist_ok=True)
@@ -189,46 +217,73 @@ def android_smoke(sdk, apk, identity):
             "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim",
             "-gpu", "swiftshader_indirect", "-accel", "on",
         ], stdout=log, stderr=subprocess.STDOUT)
+        def device(*arguments, **kwargs):
+            return android_run(emulator, [*adb, *arguments], **kwargs)
+
+        def device_output(*arguments):
+            return device(*arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout
+
         try:
-            run([*adb, "wait-for-device"], timeout=180)
+            device("wait-for-device", timeout=180)
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
-                require(emulator.poll() is None, "Android emulator exited before boot")
-                booted = subprocess.run([str(arg) for arg in [*adb, "shell", "getprop", "sys.boot_completed"]],
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
+                booted = device("shell", "getprop", "sys.boot_completed", check=False,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
                 if booted.returncode == 0 and booted.stdout.strip() == "1":
                     break
                 time.sleep(2)
             else:
                 raise RuntimeError("Android emulator did not finish booting")
-            run([*adb, "shell", "input", "keyevent", "82"])
-            run([*adb, "install", "-r", apk], timeout=90)
-            run([*adb, "logcat", "-c"])
-            launch = capture([*adb, "shell", "am", "start", "-W", "-n", f"{identity}/.MainActivity"], text=True)
+            device("shell", "input", "keyevent", "82")
+            device("install", "-r", apk, timeout=90)
+            device("logcat", "-c")
+            launch = device_output("shell", "am", "start", "-W", "-n", f"{identity}/.MainActivity")
             require("Status: ok" in launch and "Error:" not in launch, "Android app launch failed")
-            pid = capture([*adb, "shell", "pidof", identity], text=True).strip()
+            pid = device_output("shell", "pidof", identity).strip()
             require(pid.isdigit(), "Android application did not start a process")
-            time.sleep(10)
-            require(capture([*adb, "shell", "pidof", identity], text=True).strip() == pid,
+            try:
+                status = emulator.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise RuntimeError(f"Android emulator exited with status {status} during smoke")
+            require(device_output("shell", "pidof", identity).strip() == pid,
                     "Android application exited or restarted during smoke")
-            activity = capture([*adb, "shell", "dumpsys", "activity", "activities"], text=True)
+            activity = device_output("shell", "dumpsys", "activity", "activities")
             require(any(identity in line and ("mResumedActivity" in line or "topResumedActivity" in line)
                         for line in activity.splitlines()), "Lychee is not the resumed Android activity")
             with (diagnostics / "launch.png").open("wb") as image:
-                run([*adb, "exec-out", "screencap", "-p"], stdout=image)
+                device("exec-out", "screencap", "-p", stdout=image)
             print("Installed and launched Lychee on the x86_64 Android emulator")
         finally:
+            failure = sys.exception()
             try:
-                logs = subprocess.run([str(arg) for arg in [*adb, "logcat", "-d"]],
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
-                (diagnostics / "logcat.txt").write_bytes(logs.stdout)
+                if emulator.poll() is None:
+                    logs = subprocess.run([str(arg) for arg in [*adb, "logcat", "-d"]],
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+                    (diagnostics / "logcat.txt").write_bytes(logs.stdout)
+                    if logs.returncode:
+                        print(f"Android logcat diagnostics exited with status {logs.returncode}", file=sys.stderr)
+                else:
+                    (diagnostics / "logcat.txt").write_text("Emulator exited; logcat is unavailable.\n", encoding="utf-8")
+            except (OSError, subprocess.TimeoutExpired) as error:
+                print(f"Could not collect Android logcat diagnostics: {error}", file=sys.stderr)
+                if failure is not None:
+                    failure.add_note(f"Android logcat diagnostics failed: {error}")
             finally:
-                emulator.terminate()
                 try:
-                    emulator.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    emulator.kill()
-                    emulator.wait()
+                    if emulator.poll() is None:
+                        emulator.terminate()
+                        try:
+                            emulator.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            emulator.kill()
+                            emulator.wait(timeout=15)
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    if failure is None:
+                        raise
+                    failure.add_note(f"Android emulator cleanup failed: {error}")
+                    print(f"Could not stop Android emulator: {error}", file=sys.stderr)
 
 
 def verify_macho(path, platform):

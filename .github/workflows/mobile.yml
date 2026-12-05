@@ -64,7 +64,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           test -r /dev/kvm && test -w /dev/kvm
-          echo no | avdmanager create avd --name lychee-ci --package 'system-images;android-35;google_apis;x86_64'
       - uses: mcpp-community/setup-mcpp@5c65c7d7258af3182188eda8aa070269475e3f32 # v1.0.1
         with:
           version: '2026.11.27.1'
@@ -91,7 +90,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: python3 .github/scripts/package_mobile.py android --release
       - name: Build, install and launch separate x86_64 emulator APK
-        run: python3 .github/scripts/package_mobile.py android --abi x86_64 --smoke
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/lychee-android
+          ANDROID_AVD_HOME: ${{ runner.temp }}/lychee-android/avd
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lychee-ci \
+            --package 'system-images;android-35;google_apis;x86_64' --path "$ANDROID_AVD_HOME/lychee-ci.avd"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx lychee-ci
+          python3 .github/scripts/package_mobile.py android --abi x86_64 --smoke
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: inputs.release
         with:
@@ -166,5 +174,10 @@ jobs:
         if: always()
         with:
           name: Diagnostics-ios-simulator-smoke
-          path: .huxerui/mobile-smoke/ios/
+          path: |
+            .huxerui/mobile-smoke/ios/
+            .huxerui/build/**/mcpp-build.json
+            .huxerui/mobile-device/**/mcpp-build.json
+            target/aarch64-ios*/**/build.ninja
+            target/aarch64-ios*/**/compile_commands.json
           if-no-files-found: ignore
