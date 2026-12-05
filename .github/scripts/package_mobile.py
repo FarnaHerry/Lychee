@@ -117,8 +117,8 @@ def verify_apk(apk, abi, version, code, identity, tools, certificate=None):
             "APK package ID or manifest version is incorrect")
     require(f"launchable-activity: name='{identity}.MainActivity'" in badging,
             "APK has no expected launchable activity")
-    require("sdkVersion:'23'" in badging and "targetSdkVersion:'36'" in badging,
-            "APK SDK levels differ from the selected HuxerUI shell")
+    require("minSdkVersion:'23'" in badging and "targetSdkVersion:'36'" in badging,
+            f"APK SDK levels differ from the selected HuxerUI shell:\n{badging}")
     run([tools / "zipalign", "-c", "-P", "16", "4", apk])
     signature = capture([tools / "apksigner", "verify", "--verbose", "--print-certs", apk], text=True)
     if certificate is not None:

@@ -103,7 +103,10 @@ jobs:
         if: always()
         with:
           name: Diagnostics-android-smoke
-          path: .huxerui/mobile-smoke/android/
+          path: |
+            .huxerui/mobile-smoke/android/
+            platform/android/app/build/outputs/apk/**/*.apk
+            platform/android/app/build/outputs/logs/
           if-no-files-found: ignore
 
   ios:
