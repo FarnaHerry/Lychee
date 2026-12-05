@@ -61,7 +61,10 @@ jobs:
           printf '%s\n' "$PRIVATE_KEY" | gpg --batch --import
           expected=$(gpg --batch --show-keys --with-colons website/lychee.asc | awk -F: '$1 == "fpr" {print $10; exit}')
           actual=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" {print $10; exit}')
-          test -n "$expected" && test "$actual" = "$expected" || { echo 'Signing key does not match the committed public key' >&2; exit 1; }
+          if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+            echo 'Signing key does not match the committed public key' >&2
+            exit 1
+          fi
           printf 'GNUPGHOME=%s\nREPOSITORY_GPG_FINGERPRINT=%s\n' "$GNUPGHOME" "$expected" >> "$GITHUB_ENV"
       - name: Rebuild from checksummed stable Releases
         env:
